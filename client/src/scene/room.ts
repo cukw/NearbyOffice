@@ -1,7 +1,7 @@
 import { Texture, Vec3, Camera, Geometry, Mesh, Program, Renderer, Transform } from 'ogl'
 import type { Participant } from '../types'
 import { attendee, desk, office, SCREEN } from './office'
-import { FLOOR, Parts, primitive } from './primitives'
+import {EMISSIVE, FLOOR, Parts, primitive } from './primitives'
 
 const DISPLAY = -6
 const vertex = `#version 300 es
