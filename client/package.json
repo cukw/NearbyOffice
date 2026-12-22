@@ -1,0 +1,19 @@
+{
+  "name": "@co-op-room/client",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build && node compress.mjs",
+    "analyze": "vite build --mode analyze && node compress.mjs"
+  },
+  "dependencies": {
+    "ogl": "1.0.11"
+  },
+  "devDependencies": {
+    "@types/stats.js": "0.17.4",
+    "rollup-plugin-visualizer": "6.0.11",
+    "stats.js": "0.17.0"
+  }
+}

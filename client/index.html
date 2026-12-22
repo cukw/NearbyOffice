@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>Co-op room</title>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Co-op room</h1>
+      <p id="status" role="status">Preview</p>
+    </header>
+    <main id="room"></main>
+    <footer>
+      <form>
+        <input id="name" aria-label="Your name" placeholder="Your name" required maxlength="40" pattern=".*\S.*" autocomplete="nickname">
+        <label>Jacket <select id="jacket"></select></label>
+        <label>Skin <select id="skin"></select></label>
+        <label>Hair <select id="hair"></select></label>
+        <button id="enter">Create room</button>
+      </form>
+      <div id="meeting" hidden>
+        <span id="role" role="status"></span>
+        <details><summary id="count"></summary><ol></ol></details>
+        <input hidden type="file" id="material" accept=".png,.jpg,.jpeg,.pdf">
+        <button hidden id="share" title="PNG, JPEG or PDF · up to 50 MB">Present file</button>
+        <button hidden id="previous" aria-label="Previous page">←</button>
+        <button hidden id="expand" aria-haspopup="dialog"></button>
+        <button hidden id="next" aria-label="Next page">→</button>
+        <button hidden id="stop">Stop presenting</button>
+        <button id="mic">Unmute</button>
+        <button id="listen" hidden>Enable sound</button>
+        <button id="copy">Copy invite link</button>
+        <button id="leave">Leave</button>
+      </div>
+    </footer>
+    <dialog aria-label="Shared presentation">
+      <div id="page"></div>
+      <button id="close">Close</button>
+    </dialog>
+  </body>
+</html>

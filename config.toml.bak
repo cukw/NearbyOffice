@@ -1,0 +1,327 @@
+approvals_reviewer = "user"
+model = "gpt-6.3-astra"
+model_reasoning_effort = "ultra"
+service_tier = "priority"
+notify = [ "/Users/cukw/.codex/computer-use/Codex Computer Use.app/Contents/SharedSupport/SkyComputerUseClient.app/Contents/MacOS/SkyComputerUseClient", "turn-ended" ]
+model_provider = "shupp"
+
+[projects."/Users/cukw/projects/pet_proj"]
+trust_level = "trusted"
+
+[projects."/Users/cukw"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/cs_core"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/projects/Tg_bot"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/projects/antiraid_bot"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/projects/golang_roadmap"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/projects/fun_mode"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/projects/golang_proj/test/test_agent_features"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/projects/golang_proj/test"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/projects/golang_proj"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/projects/site_freelance"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/Downloads/rustservice"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/horizon/hardwarecore"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/horizon/RAG_hardware/src-tauri"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/horizon/RAG_hardware"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/horizon/qdrant_embed"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/horizon/stm32_test/stm_proj"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/horizon/stm32_test"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/projects/hh"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/horizon/mqtt"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/projects/Jarvisv0_1"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/horizon/stm32_test/testing_proj"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/projects/metascalp_unlock/decompile"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/projects/ping_all"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/horizon/agents"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/projects/esp_test/test-proj"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/projects/test-proj-new"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/horizon/ollama_debug/esp_blink"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/horizon/ollama_debug/ollama_benchmark"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/projects/pet_prj"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/projects/byteful"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/roadmap/flower/landing/portfolio"]
+trust_level = "trusted"
+
+[projects."/Users/cukw/Documents/ChatGPT/game"]
+trust_level = "trusted"
+
+[tui]
+screen_reader_detection_done = true
+
+[tui.model_availability_nux]
+"gpt-5.6-sol" = 4
+gpt-6-astra = 4
+"gpt-6.1-sol" = 4
+
+[apps.connector_68df038e0ba48191908c8434991bbac2.tools."figma.use_figma"]
+approval_mode = "approve"
+
+[notice.model_migrations]
+"gpt-5.6-sol" = "gpt-6-sol"
+
+[marketplaces.ilyautov-plugins]
+source_type = "git"
+source = "https://github.com/ilyautov/humanizer-ru.git"
+
+[marketplaces.openai-bundled]
+source_type = "local"
+source = "/Users/cukw/.codex/.tmp/bundled-marketplaces/openai-bundled"
+
+[marketplaces.openai-primary-runtime]
+source_type = "local"
+source = "/Users/cukw/.cache/codex-runtimes/codex-primary-runtime/plugins/openai-primary-runtime"
+
+[marketplaces.icon-design]
+source_type = "git"
+source = "https://github.com/Jaksenc/icon-design.git"
+
+[marketplaces.animate-ui]
+source_type = "git"
+source = "https://github.com/imskyleen/animate-ui.git"
+sparse_paths = [ ".agents", "skills" ]
+
+[marketplaces.imagegen-skills]
+source_type = "git"
+source = "https://github.com/Leonxlnx/imagegen-skills.git"
+
+[marketplaces.taste-skill]
+source_type = "git"
+source = "https://github.com/Leonxlnx/taste-skill.git"
+
+[marketplaces.claude-plugins-official]
+source_type = "git"
+source = "https://github.com/anthropics/claude-plugins-official.git"
+
+[marketplaces.marketingskills]
+source_type = "git"
+source = "https://github.com/coreyhaines31/marketingskills.git"
+
+[marketplaces.web-quality-skills]
+source_type = "git"
+source = "https://github.com/addyosmani/web-quality-skills.git"
+
+[marketplaces.sentry-plugin-marketplace]
+source_type = "git"
+source = "https://github.com/getsentry/plugin-codex.git"
+
+[marketplaces.posthog]
+source_type = "git"
+source = "https://github.com/PostHog/ai-plugin.git"
+
+[plugins."humanizer-ru@ilyautov-plugins"]
+enabled = true
+
+[plugins."codex-app-tools@openai-bundled"]
+enabled = true
+
+[plugins."browser@openai-bundled"]
+enabled = true
+
+[plugins."unified-computer-use@openai-bundled"]
+enabled = true
+
+[plugins."visualize@openai-bundled"]
+enabled = true
+
+[plugins."computer-use@openai-bundled"]
+enabled = true
+
+[plugins."documents@openai-primary-runtime"]
+enabled = true
+
+[plugins."pdf@openai-primary-runtime"]
+enabled = true
+
+[plugins."spreadsheets@openai-primary-runtime"]
+enabled = true
+
+[plugins."presentations@openai-primary-runtime"]
+enabled = true
+
+[plugins."template-creator@openai-primary-runtime"]
+enabled = true
+
+[plugins."icon-design@icon-design"]
+enabled = true
+
+[plugins."animate-ui@animate-ui"]
+enabled = true
+
+[plugins."imagegen-skills@imagegen-skills"]
+enabled = true
+
+[plugins."taste-skill@taste-skill"]
+enabled = true
+
+[plugins."frontend-design@claude-plugins-official"]
+enabled = true
+
+[plugins."sentry@sentry-plugin-marketplace"]
+enabled = true
+
+[plugins."stripe@openai-curated"]
+enabled = true
+
+[mcp_servers.node_repl]
+args = []
+command = "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl"
+env_vars = ["BROWSER_USE_ACCESS_EXECUTOR_ID", "BROWSER_USE_ACCESS_PIPE_PATH", "BROWSER_USE_ACCESS_VERIFYING_IDENTITY", "CODEX_APP_RUNTIME_CLI_PATH"]
+startup_timeout_sec = 120
+
+[mcp_servers.node_repl.env]
+NODE_REPL_NATIVE_PIPE_CONNECT_TIMEOUT_MS = "1000"
+NODE_REPL_NODE_MODULE_DIRS = "/Applications/ChatGPT.app/Contents/Resources/cua_node/lib/node_modules"
+NODE_REPL_NODE_PATH = "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node"
+NODE_REPL_TRUSTED_CODE_PATHS = "/Users/cukw/.codex:/Applications/ChatGPT.app/Contents/Resources/cua_node/lib/node_modules"
+CODEX_HOME = "/Users/cukw/.codex"
+BROWSER_USE_AVAILABLE_BACKENDS = "chrome,iab,mcpapps"
+BROWSER_USE_TINYSKY_ENABLED = "1"
+NODE_REPL_INSTRUCTIONS_USE_CASE_BROWSER = ""
+NODE_REPL_INSTRUCTIONS_USE_CASE_CHROME = ""
+NODE_REPL_INSTRUCTIONS_USE_CASE_COMPUTER_USE = ""
+BROWSER_USE_CODEX_APP_BUILD_FLAVOR = "prod"
+BROWSER_USE_CODEX_APP_VERSION = "26.1120.50957"
+NODE_REPL_TRUSTED_SERVICES = '{"browser":"/Users/cukw/.codex/plugins/cache/openai-bundled/browser/26.1120.50957/scripts/browser-service.mjs","sky":"@oai/sky/service"}'
+SKY_CUA_SERVICE_PATH = "/Users/cukw/.codex/computer-use/Codex Computer Use.app"
+CODEX_CLI_PATH = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+NODE_REPL_LAZY_TRUSTED_WORKER = "0"
+
+[mcp_servers.nexus-agents]
+command = "nexus-agents"
+args = [ "--mode=server" ]
+
+[mcp_servers.create-better-t-stack]
+command = "npx"
+args = [ "-y", "create-better-t-stack@latest", "mcp" ]
+
+[mcp_servers.playwright]
+command = "npx"
+args = ["-y", "@playwright/mcp@latest"]
+
+[mcp_servers.playwright.tools.browser_resize]
+approval_mode = "approve"
+
+[mcp_servers.playwright.tools.browser_navigate]
+approval_mode = "approve"
+
+[mcp_servers.playwright.tools.browser_evaluate]
+approval_mode = "approve"
+
+[mcp_servers.playwright.tools.browser_run_code_unsafe]
+approval_mode = "approve"
+
+[mcp_servers.playwright.tools.browser_tabs]
+approval_mode = "approve"
+
+[mcp_servers.vercel]
+url = "https://mcp.vercel.com"
+
+[mcp_servers.github]
+url = "https://api.githubcopilot.com/mcp/"
+bearer_token_env_var = "GITHUB_PAT_TOKEN"
+
+[mcp_servers.sentry]
+url = "https://mcp.sentry.dev/mcp"
+
+[mcp_servers.parallel]
+url = "https://mcp.parallel.ai/mcp"
+
+[mcp_servers.context7]
+command = "npx"
+args = ["-y", "@upstash/context7-mcp"]
+
+[mcp_servers.cloudflare]
+url = "https://mcp.cloudflare.com/mcp"
+
+[mcp_servers.stripe]
+url = "https://mcp.stripe.com"
+
+[mcp_servers.firecrawl]
+url = "https://mcp.firecrawl.dev/v2/mcp"
+
+[mcp_servers.chrome-devtools]
+command = "npx"
+args = ["chrome-devtools-mcp@latest"]
+
+[mcp_servers.chrome-devtools.tools.evaluate_script]
+approval_mode = "approve"
+
+[mcp_servers.chrome-devtools.tools.new_page]
+approval_mode = "approve"
+
+[mcp_servers.chrome-devtools.tools.lighthouse_audit]
+approval_mode = "approve"
+
+[mcp_servers.posthog]
+url = "https://mcp.posthog.com/mcp"
+
+[desktop]
+external-agent-import-sync-item-types = "all"
+external-agent-import-sync-enabled = true
+conversationDetailMode = "STEPS_PROSE"
+ambient-suggestions-enabled = true
+
+[model_providers.shupp]
+base_url = "https://api.shupp.ru/v1"
+env_key = "sh_live_c44c939c544f7c9ffe1a6cb30a74ef3e70b01733885ddb72"
+name = "shupp"
+wire_api = "responses"
