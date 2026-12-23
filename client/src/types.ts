@@ -8,6 +8,8 @@ export interface Profile {
   hair: typeof HAIR[number]
 }
 
+export interface Look { yaw: number; pitch: number }
+
 export interface Participant {
   userId: string
   name: string
@@ -16,6 +18,7 @@ export interface Participant {
   role: 'admin' | 'presenter' | 'participant'
   mic: boolean
   observer: boolean
+  look?: Look
 }
 
 export interface RoomFile {
@@ -28,6 +31,7 @@ export type ServerEvent =
   | { type: 'joined'; userId: string; token: string; participants: Participant[]; file: RoomFile | null; page: number; iceServers?: RTCIceServer[] }
   | { type: 'participants'; participants: Participant[] }
   | { type: 'speak'; userId: string; level: number }
+  | { type: 'move'; userId: string; x: number; z: number; rotation: number; look?: Look }
   | { type: 'monitor'; file: RoomFile | null; page: number }
   | { type: 'rtc:offer' | 'rtc:answer'; from: string; description: RTCSessionDescriptionInit }
   | { type: 'rtc:ice'; from: string; candidate: RTCIceCandidateInit }

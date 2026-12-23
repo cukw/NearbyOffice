@@ -1,172 +1,236 @@
-import { Texture, Vec3, Camera, Geometry, Mesh, Program, Renderer, Transform } from 'ogl'
+import { Camera, Geometry, Mesh, Renderer, Transform } from 'ogl'
 import type { Participant } from '../types'
-import { attendee, desk, office, SCREEN } from './office'
-import {EMISSIVE, FLOOR, Parts, primitive } from './primitives'
+import { attendee, desk, office } from './office'
+import { Parts, primitive, type Shape } from './primitives'
+import { nameplates } from './labels'
+import { monitor, positionScreen } from './monitor'
+import { layout } from './layout'
+import { lighting } from './lighting'
+import { headMotion, sit, type PublishLook } from './viewpoint'
 
-const DISPLAY = -6
-const vertex = `#version 300 es
-in vec3 position, normal;
-in vec4 rowX, rowY, rowZ, tint;
-uniform vec3 seats[64];
-uniform mat4 projectionMatrix, modelViewMatrix;
-out vec3 color;
-out vec3 point;
-flat out float groupId;
-void main() {
-  vec4 p = vec4(position, 1.);
-  point = vec3(dot(rowX,p), dot(rowY,p), dot(rowZ,p));
-  mat3 basis = transpose(mat3(rowX.xyz, rowY.xyz, rowZ.xyz));
-  vec3 n = normalize(transpose(inverse(basis)) * normal);
-  if (tint.w >= 0.) {
-    vec3 seat = seats[int(tint.w)];
-    point.xz = point.xz * seat.z + seat.xy;
-    n.xz *= seat.z;
-  }
-  float sun = max(dot(n, normalize(vec3(-.55, .85, .45))), 0.);
-  groupId = tint.w;
-  color = tint.rgb * (groupId == ${EMISSIVE}.0 ? 1. : .74 + .35 * sun + .045 * n.y);
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(point, 1.);
-}`
-
-const fragment = `#version 300 es
-precision highp float;
-in vec3 color, point;
-flat in float groupId;
-uniform vec2 tableSize;
-uniform sampler2D slide;
-out vec4 result;
-void main() {
-  vec3 lit = color;
-  if (groupId == ${FLOOR}.0) {
-    vec2 d = abs(point.xz - vec2(.18,.22)) - tableSize;
-    float shadow = 1. - smoothstep(-.24,.50,max(d.x,d.y));
-    lit *= 1. - .24 * shadow;
-  }
-  if (groupId == ${DISPLAY}.0) {
-    vec2 uv = (point.xy - vec2(${SCREEN.x}, ${SCREEN.y})) / vec2(${SCREEN.width}, ${SCREEN.width * 9 / 16}) + .5;
-    lit = texture(slide, uv).rgb;
-  }
-  result = vec4(lit, 1.);
-}`
-
-export function mountRoom(host: HTMLElement) {
+export function mountRoom(host: HTMLElement, screenButton: HTMLButtonElement,
+  controls: (live: boolean, inside: boolean) => void) {
   const canvas = document.createElement('canvas')
-  if (!canvas.getContext('webgl2', { alpha: true, antialias: true })) {
-    host.textContent = 'WebGL 2 is unavailable. Enable hardware acceleration to view the room.'
+  // Low-DPI screens need multisampling on the narrow window bars and desk edges.
+  const antialias = window.devicePixelRatio < 1.5
+  if (!canvas.getContext('webgl2', { alpha: true, antialias, premultipliedAlpha: false })) {
+    host.append('WebGL 2 is unavailable. Enable hardware acceleration to view the room.')
     return
   }
-  const renderer = new Renderer({ canvas, alpha: true, antialias: true })
+  const renderer = new Renderer({ canvas, alpha: true, antialias, webgl: 2 })
   const gl = renderer.gl
   const scene = new Transform()
-  const camera = new Camera(gl, { near: .1, far: 60 })
-  camera.position.set(8, 10, 16)
-  camera.lookAt([0, 1.35, 0])
-
-  const seats = new Array<number>(64 * 3).fill(0)
-  const tableSize = [0, .7]
-  let roomWidth = 8
-  const surface = document.createElement('canvas')
-  surface.width = 1024
-  surface.height = 576
-  const ctx = surface.getContext('2d')!
-  const slide = new Texture(gl, { image: surface })
-  function display(image?: HTMLImageElement) {
-    const { width, height } = surface
-    ctx.fillStyle = '#19344a'
-    ctx.fillRect(0, 0, width, height)
-    if (image) {
-      const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight)
-      const w = image.naturalWidth * scale, h = image.naturalHeight * scale
-      ctx.drawImage(image, (width - w) / 2, (height - h) / 2, w, h)
-    } else {
-      ctx.fillStyle = '#75e7c6'
-      for (let i = -2; i <= 2; i++) {
-        const h = 150 - Math.abs(i) * 45
-        ctx.fillRect(width / 2 + i * 34 - 10, (height - h) / 2, 20, h)
-      }
-    }
-    slide.needsUpdate = true
-    if (scene.children.length) draw()
-  }
-  display()
-  const program = new Program(gl, {
-    vertex, fragment, uniforms: { slide: { value: slide }, tableSize: { value: tableSize }, seats: { value: seats } },
-  })
+  const camera = new Camera(gl, { near: .1, far: 120 })
+  // OGL checks Array.isArray to resolve GLSL uniform arrays.
+  const seats = new Array<number>(64 * 4).fill(0)
+  const from = new Float32Array(seats.length)
+  const to = new Float32Array(seats.length)
+  const dimensions = [4.7, 8]
+  const stretch = [1, 1]
+  const screen = monitor(gl)
+  const labels = nameplates(gl, seats)
+  labels.mesh.setParent(scene)
+  const heads = headMotion(host, requestDraw)
+  const { solid, footprints } = lighting(gl, seats, heads.values, stretch, dimensions, screen.uniform)
   canvas.setAttribute('role', 'img')
   canvas.setAttribute('aria-label', 'Meeting room with a conference table and wall display')
   host.append(canvas)
-  const markers = new Map<number, HTMLElement>()
-  function draw() {
+
+  // A geometry per unit shape. Grow its instance buffers only when capacity runs out.
+  const batches = new Map<Shape, { mesh: Mesh; rows: Float32Array[] }>()
+  function batch(parts: Parts) {
+    for (const [shape, { mesh }] of batches) mesh.visible = parts.shapes.has(shape)
+    for (const [shape, entries] of parts.shapes) {
+      const count = entries.length / 16
+      const names = ['rowX', 'rowY', 'rowZ', 'tint']
+      let item = batches.get(shape)
+      if (!item || item.rows[0]!.length < count * 4) {
+        item?.mesh.geometry.remove()
+        item?.mesh.setParent(null)
+        const capacity = 2 ** Math.ceil(Math.log2(count))
+        const rows = names.map(() => new Float32Array(capacity * 4))
+        const attributes = Object.fromEntries(names.map((key, i) => [key, { size: 4, data: rows[i]!, instanced: 1 }]))
+        const geometry = new Geometry(gl, { ...primitive(shape), ...attributes })
+        const program = shape === 'contact' ? footprints : solid
+        const mesh = new Mesh(gl, { geometry, program, frustumCulled: false })
+        mesh.setParent(scene)
+        batches.set(shape, item = { mesh, rows })
+      }
+      const { rows, mesh } = item
+      entries.forEach((value, i) => rows[(i >> 2) % 4]![4 * (i >> 4) + i % 4] = value)
+      for (const key of names) mesh.geometry.attributes[key]!.needsUpdate = true
+      mesh.geometry.setInstancedCount(count)
+    }
+  }
+
+  let zoom = 1, maxDpr = 1.5, frame = 0
+  let inside = false, live = false, self = '', project = true
+  let previous = '', length = 4.7, width = 8, oldLength = length, oldWidth = width
+  let start = 0, people: Participant[] = []
+  let lastFrame = 0, sampleTime = 0, frames = 0, fps = 0
+  let benchmark: (() => void) | undefined
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
+  const levels = new Map<string, number>()
+
+  function requestDraw() {
+    if (!frame && !document.hidden) frame = requestAnimationFrame(draw)
+  }
+
+  function draw(now: number) {
+    frame = 0
     const w = host.clientWidth, h = host.clientHeight
     if (!w || !h || gl.isContextLost()) return
-    renderer.dpr = Math.min(window.devicePixelRatio, 1.5, Math.sqrt(3000000 / (w * h)))
-    renderer.setSize(w, h)
-    const scale = Math.max((roomWidth + 3.5) / w, (8.8 + .2 * (roomWidth - 8)) / h) / 2
-    camera.orthographic({ left: -w * scale, right: w * scale, top: h * scale, bottom: -h * scale })
-    renderer.render({ scene, camera })
-    for (const [seat, marker] of markers) {
-      const point = new Vec3(seats[seat * 3]!, 1.95, seats[seat * 3 + 1]!)
-      camera.project(point)
-      marker.style.left = (1 + point.x) * 50 + '%'
-      marker.style.top = (1 - point.y) * 50 + '%'
+    const t = start && !reduceMotion.matches ? Math.min(1, Math.max(0, (now - start) / 500)) : 1
+    const mix = t * t * (3 - 2 * t)
+    dimensions[0] = oldLength + (length - oldLength) * mix
+    dimensions[1] = oldWidth + (width - oldWidth) * mix
+    stretch[0] = dimensions[0] / length
+    stretch[1] = dimensions[1] / width
+    for (const person of people) {
+      const i = person.seat * 4
+      seats[i] = from[i]! + (to[i]! - from[i]!) * mix
+      seats[i + 1] = from[i + 1]! + (to[i + 1]! - from[i + 1]!) * mix
+      seats[i + 2] = to[i + 2]!
+      seats[i + 3] = (levels.get(person.userId) || 0) * (.88 + .12 * Math.sin(now / 115))
     }
+
+    const yaw = heads.self.yaw, pitch = heads.self.pitch
+    const moving = heads.animate(people, Math.max(1, Math.min(34, now - lastFrame)), reduceMotion.matches)
+    const dpr = Math.min(window.devicePixelRatio, maxDpr, Math.sqrt(3_000_000 / (w * h)))
+    if (renderer.width !== w || renderer.height !== h || dpr !== renderer.dpr) {
+      project = true
+      renderer.dpr = dpr
+      renderer.setSize(w, h)
+    }
+    let fontScale = 1
+    if (inside) {
+      sit(camera, seats, heads.seat, heads.self, w / h, zoom)
+      if (yaw !== heads.self.yaw || pitch !== heads.self.pitch) project = true
+    } else {
+      const roomWidth = dimensions[1]
+      const scale = Math.max((.895 * roomWidth + 3.4) / w, (6.22 + .195 * roomWidth) / h) / (2 * zoom)
+      camera.orthographic({ left: -w * scale, right: w * scale, top: h * scale, bottom: -h * scale })
+      fontScale = Math.max(.65, Math.min(1, .0105 / scale))
+    }
+    labels.pixels[0] = fontScale / w
+    labels.pixels[1] = fontScale / h
+    renderer.render({ scene, camera })
+    if (!screenButton.hidden && project) {
+      positionScreen(screenButton, camera, w, h, inside ? -seats[heads.seat * 4 + 2]! : 1)
+      project = t < 1
+    }
+
+    // Exclude idle periods from the frame rate. Reduce resolution only under sustained load.
+    if (now - lastFrame > 250 || !sampleTime) {
+      sampleTime = now
+      frames = 0
+    } else if (now - sampleTime >= 1000) {
+      fps = ++frames * 1000 / (now - sampleTime)
+      if (fps < 45 && maxDpr > .75) maxDpr = Math.max(.75, Math.min(maxDpr, dpr) - .25)
+      sampleTime = now
+      frames = 0
+    } else frames++
+    lastFrame = now
+    benchmark?.()
+    if (moving || t < 1 || levels.size || benchmark) requestDraw()
   }
-  new ResizeObserver(draw).observe(host)
+
+  new ResizeObserver(requestDraw).observe(host)
+  host.addEventListener('wheel', event => {
+    event.preventDefault()
+    const delta = event.deltaY * (event.deltaMode === 1 ? 16 : 1)
+    zoom = Math.max(.7, Math.min(1.5, zoom * Math.exp(-delta * .0015)))
+    project = true
+    requestDraw()
+  }, { passive: false })
   canvas.addEventListener('webglcontextlost', event => event.preventDefault())
   canvas.addEventListener('webglcontextrestored', () => location.reload())
+  document.addEventListener('visibilitychange', requestDraw)
 
-  let layout = ''
-  function update(people: Pick<Participant, 'seat' | 'profile'>[]) {
-    const next = JSON.stringify(people.map(p => [p.seat, p.profile]))
-    if (layout === next) return
-    layout = next
-    for (const marker of markers.values()) marker.remove()
-    markers.clear()
-    for (const child of [...scene.children]) {
-      if (child instanceof Mesh) child.geometry.remove()
-      child.setParent(null)
+  function mode(firstPerson: boolean) {
+    inside = firstPerson
+    zoom = 1
+    if (!inside) {
+      camera.position.set(16, 18.98, 32)
+      camera.lookAt([0, 1.68, 0])
     }
-    const parts = new Parts()
-    const spacing = 1.08
-    const length = Math.max(4.8, Math.ceil(people.length / 2) * spacing + .2)
-    roomWidth = length + 3.2
-    tableSize[0] = length / 2
-    office(parts, roomWidth)
-    desk(parts, length)
-    parts.parent = DISPLAY
-    const { x, y, z, width } = SCREEN
-    parts.box('#19344a', x, y, z, width, width * 9 / 16, .008)
-    for (const { seat, profile } of people) {
-      const side = seat % 2 ? -1 : 1
-      const count = Math.ceil((people.length - seat % 2) / 2)
-      const offset = Math.floor(seat / 2) - (count - 1) / 2
-      seats[seat * 3] = offset * spacing
-      seats[seat * 3 + 1] = .15 - side * 1.19
-      seats[seat * 3 + 2] = side
-      attendee(parts, profile, seat)
-      const marker = document.createElement('span')
-      marker.className = 'speaker'
-      marker.hidden = true
-      marker.dataset.seat = String(seat)
-      markers.set(seat, marker)
-      host.append(marker)
-    }
-
-    for (const [shape, entries] of parts.shapes) {
-      // Split once at load time so OGL can derive the instance count per attribute.
-      const rows = Array.from({ length: 4 }, () => new Float32Array(entries.length / 4))
-      entries.forEach((value, i) => {
-        rows[(i >> 2) % 4]![4 * (i >> 4) + i % 4] = value
-      })
-      const attribute = (index: number) => ({ size: 4, data: rows[index]!, instanced: 1 })
-      const geometry = new Geometry(gl, {
-        ...primitive(shape),
-        rowX: attribute(0), rowY: attribute(1), rowZ: attribute(2), tint: attribute(3),
-      })
-      new Mesh(gl, { geometry, program, frustumCulled: false }).setParent(scene)
-    }
-
-    draw()
+    heads.enable(inside)
+    controls(live, inside)
   }
-  return Object.assign(update, { display })
+
+  function update(next: Participant[], selfId: string, publish?: PublishLook) {
+    if (!next.length) return
+    const key = JSON.stringify(next.map(p => [p.userId, p.name, p.seat, p.profile]))
+    if (previous === key) return
+    previous = key
+    if (selfId !== self) {
+      self = selfId
+      live = !!publish
+      mode(live)
+    }
+    heads.update(next, selfId, publish)
+    const count = next.length
+    const positions = new Map(people.map(p => [p.userId, p.seat * 4]))
+    const shared = next.some(p => positions.has(p.userId))
+    if (people.length !== count || !shared) {
+      oldLength = dimensions[0]!
+      oldWidth = dimensions[1]!
+      start = shared ? performance.now() : 0
+      for (const { userId, seat } of next) {
+        const pose = layout(count, seat)
+        const i = seat * 4
+        const prior = positions.get(userId)
+        from[i] = prior === undefined ? pose.x : seats[prior]!
+        from[i + 1] = prior === undefined ? pose.z - .34 * pose.side : seats[prior + 1]!
+        to.set([pose.x, pose.z, pose.side], i)
+      }
+    }
+    people = next
+    for (const id of levels.keys()) if (!people.some(p => p.userId === id)) levels.delete(id)
+    length = layout(count, 0).length
+    width = Math.max(8, length + 3.3)
+    rebuild()
+  }
+
+  function rebuild() {
+    const parts = new Parts()
+    office(parts, width, inside)
+    desk(parts, length)
+    for (const person of people) attendee(parts, person.profile, person.seat, inside && person.userId === self)
+    batch(parts)
+    labels.write(people, self, inside)
+    canvas.dataset.seats = String(people.length)
+    canvas.dataset.length = length.toFixed(1)
+    project = true
+    requestDraw()
+  }
+
+  return {
+    update,
+    look: heads.setTarget,
+    changeView() {
+      if (!live) return
+      mode(!inside)
+      rebuild()
+    },
+    recenter() {
+      zoom = 1
+      project = true
+      heads.center()
+    },
+    display(image?: HTMLImageElement, fileId?: string) {
+      project = true
+      screenButton.hidden = !image
+      screen.display(image, fileId)
+      requestDraw()
+    },
+    speak(id: string, level: number) {
+      if (level > 0) levels.set(id, level)
+      else levels.delete(id)
+      requestDraw()
+    },
+    benchmark(callback: () => void) { benchmark = callback; requestDraw() },
+    get fps() { return fps },
+    get dpr() { return renderer.dpr },
+  }
 }

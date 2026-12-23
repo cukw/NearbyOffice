@@ -2,44 +2,97 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
-    <link rel="icon" href="data:," />
-    <title>Co-op room</title>
+    <title>Co-op · Meeting room</title>
+    <link rel="icon" type="image/svg+xml" href="/src/assets/mark.svg" />
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
     <header>
-      <h1>Co-op room</h1>
-      <p id="status" role="status">Preview</p>
-    </header>
-    <main id="room"></main>
-    <footer>
-      <form>
-        <input id="name" aria-label="Your name" placeholder="Your name" required maxlength="40" pattern=".*\S.*" autocomplete="nickname">
-        <label>Jacket <select id="jacket"></select></label>
-        <label>Skin <select id="skin"></select></label>
-        <label>Hair <select id="hair"></select></label>
-        <button id="enter">Create room</button>
-      </form>
-      <div id="meeting" hidden>
-        <span id="role" role="status"></span>
-        <details><summary id="count"></summary><ol></ol></details>
-        <input hidden type="file" id="material" accept=".png,.jpg,.jpeg,.pdf">
-        <button hidden id="share" title="PNG, JPEG or PDF · up to 50 MB">Present file</button>
-        <button hidden id="previous" aria-label="Previous page">←</button>
-        <button hidden id="expand" aria-haspopup="dialog"></button>
-        <button hidden id="next" aria-label="Next page">→</button>
-        <button hidden id="stop">Stop presenting</button>
-        <button id="mic">Unmute</button>
-        <button id="listen" hidden>Enable sound</button>
-        <button id="copy">Copy invite link</button>
-        <button id="leave">Leave</button>
+      <a class="brand" href="/" aria-label="Co-op home"><img src="/src/assets/mark.svg" alt="" />Co-op</a>
+      <div class="room-info">
+        <span id="room-name">Room preview</span>
+        <span id="status" role="status" hidden>Connecting</span>
       </div>
-    </footer>
-    <dialog aria-label="Shared presentation">
-      <div id="page"></div>
-      <button id="close">Close</button>
+      <div class="header-tools">
+        <button id="people-toggle" hidden aria-label="Participants" aria-controls="people" aria-expanded="true"><i data-icon="users"></i><span id="count"></span></button>
+        <button id="copy" class="secondary"><i data-icon="link"></i><span>Join with link</span></button>
+        <button id="help" class="icon-button" aria-label="Help" title="Help"><i data-icon="help"></i></button>
+      </div>
+    </header>
+    <main>
+      <section id="stage" aria-label="Meeting room">
+        <div id="room">
+          <button id="monitor-open" aria-label="Open presentation" aria-haspopup="dialog" title="Open presentation" hidden><i data-icon="expand"></i></button>
+        </div>
+        <div id="camera-tools" hidden>
+          <button class="secondary icon-button" id="recenter" title="Center view" aria-label="Center view"><i data-icon="center"></i></button>
+          <button class="secondary" id="view-mode" title="Room overview" aria-label="Room overview">
+            <i data-icon="cube"></i><span>Overview</span>
+          </button>
+        </div>
+        <div id="preview-caption"><i data-icon="mouse"></i>Scroll to zoom</div>
+      </section>
+      <form id="setup" class="panel">
+        <div class="panel-heading">
+          <h1>Take a seat</h1>
+          <button type="button" id="shuffle" class="icon-button" aria-label="Randomize avatar" title="Randomize avatar"><i data-icon="dice"></i></button>
+          <button type="button" id="close-setup" class="icon-button" hidden aria-label="Close avatar settings"><i data-icon="close"></i></button>
+        </div>
+        <div id="identity">
+          <label for="name">Display name</label>
+          <input id="name" name="name" placeholder="Enter your name" autocomplete="nickname" maxlength="40" pattern=".*\S.*" required />
+        </div>
+        <fieldset id="jacket"><legend>Jacket color</legend></fieldset>
+        <fieldset id="skin"><legend>Skin tone</legend></fieldset>
+        <fieldset id="hair"><legend>Hairstyle</legend></fieldset>
+        <div id="enter-group">
+          <p id="join-error" role="alert" hidden></p>
+          <button class="primary" id="enter" type="submit"><span>Create room</span><i data-icon="arrow"></i></button>
+          <p class="muted-note"><i data-icon="micOff"></i>You’ll join muted</p>
+        </div>
+      </form>
+      <button class="secondary" id="edit-avatar" hidden aria-controls="setup" aria-expanded="false"><i data-icon="edit"></i>Avatar</button>
+      <aside class="panel" id="people" hidden aria-label="Participants">
+        <div class="panel-heading"><h2>Participants</h2><button class="icon-button" id="hide-people" aria-label="Hide participants"><i data-icon="close"></i></button></div>
+        <ol id="roster"></ol>
+      </aside>
+      <div id="audio-note" hidden><span></span><button id="listen">Enable sound</button></div>
+      <div id="meeting" hidden>
+        <button id="mic" aria-pressed="false" title="Hold Space to talk"><i data-icon="micOff"></i><span>Unmute</span></button>
+        <div class="partition" id="monitor-tools">
+          <button id="share" hidden title="Present a PDF, PNG or JPG up to 50 MB"><i data-icon="upload"></i><span>Present</span></button>
+          <input type="file" id="material" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" hidden />
+          <button id="previous" class="icon-button" aria-label="Previous slide" disabled><i data-icon="left"></i></button>
+          <button id="expand" disabled aria-haspopup="dialog" title="Expand presentation"><span>No slides</span><i data-icon="expand" hidden></i></button>
+          <button id="next" class="icon-button" aria-label="Next slide" disabled><i data-icon="right"></i></button>
+          <button id="stop" class="icon-button" title="Clear monitor" aria-label="Clear monitor" hidden><i data-icon="clear"></i></button>
+        </div>
+        <div class="partition"><button id="leave" aria-label="Leave"><i data-icon="leave"></i><span>Leave</span></button></div>
+      </div>
+    </main>
+    <dialog id="viewer" aria-labelledby="file-name">
+      <div class="viewer-tools">
+        <h2 id="file-name"></h2>
+        <div class="paging">
+          <button class="icon-button" id="page-prev" aria-label="Previous slide"><i data-icon="left"></i></button>
+          <span id="page-count" aria-live="polite"></span>
+          <button class="icon-button" id="page-next" aria-label="Next slide"><i data-icon="right"></i></button>
+        </div>
+        <div class="magnify">
+          <button class="icon-button" id="zoom-out" aria-label="Zoom out" title="Zoom out"><i data-icon="minus"></i></button>
+          <button id="fit" title="Fit to window" aria-label="Fit to window">100%</button>
+          <button class="icon-button" id="zoom-in" aria-label="Zoom in" title="Zoom in"><i data-icon="plus"></i></button>
+          <button class="icon-button" id="close" aria-label="Close presentation" title="Close (Esc)"><i data-icon="close"></i></button>
+        </div>
+      </div>
+      <div id="page" tabindex="0" autofocus role="region" aria-label="Presentation slide"></div>
     </dialog>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <div class="panel-heading"><h2 id="dialog-title"></h2><button class="icon-button" id="dismiss" aria-label="Close"><i data-icon="close"></i></button></div>
+      <div id="dialog-body"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
   </body>
 </html>

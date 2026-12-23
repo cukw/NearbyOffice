@@ -103,11 +103,33 @@ test('15 seats stay unique through join, leave, disconnect and kick', async t =>
   assert.equal((await (await http(api)).json()).count, 12)
 })
 
+test('validated head turns reach peers and late arrivals without changing seats', async t => {
+  const { enter } = await setup(t)
+  const a = await enter()
+  const b = await enter()
+  const movement = { type: 'move', x: 2, z: 0, rotation: 0 }
+  const look = { yaw: .93, pitch: -.28 }
+  a.send({ ...movement, userId: b.joined.userId, seat: 1, look: { ...look, extra: true } })
+  assert.deepEqual(await b.next('move'), { ...movement, userId: a.joined.userId, look })
+  for (const bad of [null, { yaw: 2, pitch: 0 }, { yaw: 1, pitch: -.9 }, { yaw: 0 }, { yaw: '0', pitch: 0 }]) {
+    a.send({ ...movement, look: bad })
+    assert.equal((await a.next('error')).message, 'Invalid head orientation.')
+  }
+  const c = await enter()
+  assert.deepEqual(c.joined.participants[0].look, look)
+  assert.equal(c.joined.participants[0].userId, a.joined.userId)
+  assert.equal(c.joined.participants[1].look, undefined)
+})
+
 test('signaling and speaking use authenticated sender and stay within the room and mesh', async t => {
   const { enter, createRoom } = await setup(t)
   const a = await enter()
   const b = await enter()
   const foreign = await enter({ roomId: (await createRoom()).roomId })
+  a.send({ type: 'move', userId: 'forged', x: 1.2, z: 1.34, rotation: 0 })
+  assert.deepEqual(await b.next('move'), { type: 'move', userId: a.joined.userId, x: 1.2, z: 1.34, rotation: 0 })
+  a.send({ type: 'move', x: 0, z: null, rotation: 0 })
+  await a.next('error')
   const offer = { type: 'rtc:offer', description: { type: 'offer', sdp: 'test' } }
   a.send({ ...offer, from: 'forged', to: b.joined.userId })
   assert.deepEqual(await b.next('rtc:offer'), { ...offer, from: a.joined.userId })
@@ -126,6 +148,25 @@ test('signaling and speaking use authenticated sender and stay within the room a
   await a.next('error')
   a.send({ type: 'profile', profile: { ...profile, hair: 'bald' } })
   await b.next('participants', e => e.participants[0].profile.hair === 'bald')
+})
+
+test('uploads reject mismatched types, oversized images and tokens from other rooms', async t => {
+  const { room, enter, upload, createRoom } = await setup(t)
+  const admin = await enter({ adminKey: room.adminKey })
+  const other = await createRoom()
+  const foreign = await enter({ roomId: other.roomId, adminKey: other.adminKey })
+  assert.equal((await upload(foreign.joined.token)).status, 403)
+  const token = admin.joined.token
+  assert.equal((await upload(token, image, 'image.jpg')).status, 415)
+  const oversized = Buffer.from(image)
+  oversized.writeUInt32BE(50001, 16)
+  oversized.writeUInt32BE(1000, 20)
+  assert.equal((await upload(token, oversized)).status, 413)
+  const fakeJpeg = Buffer.from('ffd8ffe00004000000000000ffd9', 'hex')
+  assert.equal((await upload(token, fakeJpeg, 'fake.jpeg')).status, 415)
+  admin.send({ type: 'leave' })
+  await once(admin.client, 'close')
+  assert.equal((await upload(token)).status, 403)
 })
 
 // A self-contained two-page 16:9 PDF. Byte offsets are calculated from the ASCII objects.

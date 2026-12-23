@@ -17,6 +17,7 @@ interface Participant {
   role: Role
   mic: boolean
   observer: boolean
+  look?: { yaw: number; pitch: number }
 }
 
 // Only participant is public. Credentials, connection and rate limits stay server-side.
@@ -165,11 +166,23 @@ export class Room {
         if (now - member.lastSpeak < 95) return
         member.lastSpeak = now
         return this.broadcast({ type, userId: self.userId, level }, member)
-      case 'move':
+      case 'move': {
         if (![x, z, rotation].every(Number.isFinite)) return error(socket, 'Invalid position.')
+        let pose = self.look
+        if (message.look !== undefined) {
+          const look = message.look
+          if (!record(look) || typeof look.yaw !== 'number' || !(Math.abs(look.yaw) <= 1.5) ||
+              typeof look.pitch !== 'number' || !(Math.abs(look.pitch) <= .85)) {
+            return error(socket, 'Invalid head orientation.')
+          }
+          pose = { yaw: look.yaw, pitch: look.pitch }
+        }
         if (now - member.lastMove < 65) return
         member.lastMove = now
-        return this.broadcast({ type, userId: self.userId, x, z, rotation }, member)
+        // Keep the last pose for late arrivals. Seat assignment is independent.
+        self.look = pose
+        return this.broadcast({ type, userId: self.userId, x, z, rotation, look: self.look }, member)
+      }
       case 'rtc:offer':
       case 'rtc:answer':
       case 'rtc:ice': {

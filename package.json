@@ -13,7 +13,8 @@
     "typecheck": "npm run typecheck --workspaces",
     "build": "npm run build --workspaces",
     "start": "node server/dist/index.js",
-    "test": "npm run build --workspace server && node --test server/test/*.test.mjs",
+    "bench:room": "node server/test/attendance.mjs",
+    "test": "npm run build --workspace server && node --import tsx --test server/test/*.test.mjs client/test/*.test.mjs",
     "analyze": "npm run analyze --workspace client"
   },
   "devDependencies": {

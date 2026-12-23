@@ -1,5 +1,6 @@
-// A handful of flat-shaded unit meshes, shared by the entire office.
-export type Shape = 'box' | 'slab' | 'tube' | 'pot' | 'ball' | 'cap'
+// Each unit mesh is shared by every instance in the office.
+export type Shape = 'box' | 'slab' | 'tube' | 'pot' | 'ball' | 'cap' | 'contact'
+export enum Surface { Matte, Oak, Plaster, Metal, Cloth, Skin, Hair, Leaf, Glass, Jacket }
 type Point = [number, number, number]
 
 export function primitive(shape: Shape) {
@@ -12,7 +13,15 @@ export function primitive(shape: Shape) {
     const length = Math.hypot(nx, ny, nz)
     if (length < 1e-7) return
     positions.push(...a, ...b, ...c)
-    for (let i = 0; i < 3; i++) normals.push(nx / length, ny / length, nz / length)
+    for (const [px, py, pz] of [a, b, c]) {
+      // Smooth curved surfaces without subdividing the silhouettes or caps.
+      if (shape === 'ball') normals.push(2 * px, 2 * py, 2 * pz)
+      else if (shape === 'cap' && ny > 0) normals.push(2 * px, (py + .5) * .5, 2 * pz)
+      else if ((shape === 'tube' || shape === 'pot') && Math.abs(ny / length) < .5) {
+        const r = Math.hypot(px, pz)
+        normals.push(px / r, shape === 'pot' ? -.12 : 0, pz / r)
+      } else normals.push(nx / length, ny / length, nz / length)
+    }
   }
 
   let ring: Point[] = []
@@ -39,7 +48,10 @@ export function primitive(shape: Shape) {
     ring = next
   }
 
-  if (shape === 'ball' || shape === 'cap') {
+  if (shape === 'contact') {
+    triangle([-.5, 0, -.5], [-.5, 0, .5], [.5, 0, .5])
+    triangle([-.5, 0, -.5], [.5, 0, .5], [.5, 0, -.5])
+  } else if (shape === 'ball' || shape === 'cap') {
     if (shape === 'cap') slice(-0.5, 0)
     for (let i = shape === 'cap' ? 0 : -4; i <= 4; i++) {
       const a = Math.PI * i / 8
@@ -47,8 +59,16 @@ export function primitive(shape: Shape) {
     }
   } else {
     slice(-0.5, 0)
-    slice(-0.5, shape === 'pot' ? 0.38 : 0.5)
-    slice(0.5, 0.5)
+    if (shape === 'slab') {
+      // Short chamfers catch the light on the table, chairs and laptops.
+      slice(-.5, .494)
+      slice(-.44, .5)
+      slice(.44, .5)
+      slice(.5, .494)
+    } else {
+      slice(-0.5, shape === 'pot' ? 0.38 : 0.5)
+      slice(0.5, 0.5)
+    }
     slice(0.5, 0)
   }
 
@@ -58,31 +78,48 @@ export function primitive(shape: Shape) {
   }
 }
 
-export const SHELL = -1, TABLE = -2, FLOOR = -3, FIXED = -4, EMISSIVE = -5
+export const SHELL = -1, TABLE = -2, FLOOR = -3, FIXED = -4, EMISSIVE = -5, DISPLAY = -6
+export const MATERIAL_STRIDE = 16
+// Groups 0–63 are chair assemblies. 64–127 rotate with the sitter's head.
+export const HEAD = 64
 
-// Per instance we store three affine rows, sRGB and a parent index. This gives
-// every seat a single animated pose, without a per-part transform tree.
+// Three affine rows + sRGB + an exact integer combining parent and surface.
+// Keep the existing four vec4 attributes, including for all 64 animated seats.
 export class Parts {
   parent = SHELL
+  material = Surface.Matte
+  opposite = false
   readonly shapes = new Map<Shape, number[]>()
 
-  add(shape: Shape, color: string, x: number, y: number, z: number,
+  add(shape: Shape, color: string | Point, x: number, y: number, z: number,
       width: number, height: number, depth: number, yaw = 0, pitch = 0, roll = 0) {
+    if (this.opposite) {
+      x = -x
+      z = -z
+      yaw += Math.PI
+    }
     const cy = Math.cos(yaw), sy = Math.sin(yaw)
     const cx = Math.cos(pitch), sx = Math.sin(pitch)
     const cz = Math.cos(roll), sz = Math.sin(roll)
-    const rgb = parseInt(color.slice(1), 16)
+    const rgb = typeof color === 'string' ? parseInt(color.slice(1), 16) : 0
     let entries = this.shapes.get(shape)
     if (!entries) this.shapes.set(shape, entries = [])
     entries.push(
       (cy * cz + sy * sx * sz) * width, (sy * sx * cz - cy * sz) * height, sy * cx * depth, x,
       cx * sz * width, cx * cz * height, -sx * depth, y,
       (cy * sx * sz - sy * cz) * width, (cy * sx * cz + sy * sz) * height, cy * cx * depth, z,
-      (rgb >> 16) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255, this.parent,
     )
+    if (typeof color === 'string') entries.push((rgb >> 16) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255)
+    else entries.push(...color)
+    entries.push(this.parent * MATERIAL_STRIDE + this.material)
   }
 
   box(color: string, x: number, y: number, z: number, w: number, h: number, d: number, yaw = 0) {
     this.add('box', color, x, y, z, w, h, d, yaw)
+  }
+
+  // A soft, depth-tested footprint. It inherits its owner's animated transform.
+  contact(x: number, y: number, z: number, w: number, d: number, opacity: number, square = false) {
+    this.add('contact', [opacity, Number(square), 0], x, y + .002, z, w, 1, d)
   }
 }

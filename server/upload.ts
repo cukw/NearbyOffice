@@ -72,6 +72,34 @@ async function receive(request: IncomingMessage, destination: string) {
   return filename
 }
 
+function checkSize(width: number, height: number) {
+  if (!width || !height || width * height > 50_000_000) {
+    throw new UploadError(413, 'Image dimensions exceed the limit.')
+  }
+}
+
+// Skip metadata segments until the JPEG frame header. Do not decode potentially
+// huge images in the server process or send them to every browser in the room.
+async function checkJpeg(handle: Awaited<ReturnType<typeof open>>, size: number) {
+  const header = Buffer.alloc(9)
+  let offset = 2
+  for (let i = 0; i < 512 && offset + header.length <= size; i++) {
+    const { bytesRead } = await handle.read(header, 0, header.length, offset)
+    if (bytesRead < header.length || header[0] !== 0xff) break
+    const marker = header[1]!
+    if (marker === 0xff) { offset++; continue }
+    const length = header.readUInt16BE(2)
+    if (length < 2 || offset + length + 2 > size || marker === 0xda) break
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      if (length < 11) break
+      checkSize(header.readUInt16BE(7), header.readUInt16BE(5))
+      return
+    }
+    offset += length + 2
+  }
+  throw new UploadError(415, 'The JPEG has no readable frame.')
+}
+
 // Check the actual container, never trust a client-supplied Content-Type or path.
 async function detect(path: string, name: string) {
   const handle = await open(path, 'r')
@@ -84,11 +112,11 @@ async function detect(path: string, name: string) {
     await handle.read(tail, 0, tail.length, Math.max(0, size - 12))
     if (/\.png$/i.test(name) && data.subarray(0, 8).equals(PNG) && data.toString('ascii', 12, 16) === 'IHDR'
         && tail.toString('ascii', 4, 8) === 'IEND') {
-      const pixels = data.readUInt32BE(16) * data.readUInt32BE(20)
-      if (!pixels || pixels > 50_000_000) throw new UploadError(413, 'Image dimensions exceed the limit.')
+      checkSize(data.readUInt32BE(16), data.readUInt32BE(20))
       return 'png'
     }
     if (/\.jpe?g$/i.test(name) && data.readUIntBE(0, 3) === 0xffd8ff && tail.readUInt16BE(10) === 0xffd9) {
+      await checkJpeg(handle, size)
       return 'jpg'
     }
     throw new UploadError(415, 'Choose a valid PDF, PNG or JPEG file.')
@@ -100,7 +128,7 @@ async function detect(path: string, name: string) {
 async function renderPdf(directory: string, source: string) {
   try {
     const { stdout } = await run('pdfinfo', ['-f', '1', '-l', String(MAX_PAGES + 1), source], {
-      timeout: 10_000, killSignal: 'SIGKILL',
+      timeout: 30_000, killSignal: 'SIGKILL',
     })
     const pages = Number(/^Pages:\s+(\d+)/m.exec(stdout)?.[1])
     if (pages > MAX_PAGES) throw new UploadError(413, 'PDFs may contain at most 100 pages.')
@@ -118,6 +146,7 @@ async function renderPdf(directory: string, source: string) {
     return names
   } catch (cause) {
     if (cause instanceof UploadError) throw cause
+    if ((cause as { killed?: boolean }).killed) throw new UploadError(504, 'PDF conversion timed out.')
     if ((cause as NodeJS.ErrnoException).code === 'ENOENT') {
       throw new UploadError(503, 'PDF support needs Poppler (pdfinfo and pdftoppm) installed on the server.')
     }

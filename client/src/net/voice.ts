@@ -45,7 +45,7 @@ export class Voice {
     if (this.closed || this.requesting || this.track || this.limited) return
     this.requesting = true
     try {
-      // Create the audio context during the unmute gesture, before the permission prompt.
+      // Initialize before the permission prompt. The track stays muted until requested.
       this.context ??= new AudioContext()
       this.resume()
       const stream = await navigator.mediaDevices.getUserMedia({
