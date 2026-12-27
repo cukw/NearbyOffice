@@ -1,4 +1,4 @@
-import { HAIR, JACKETS, SKINS, type Profile } from '../types'
+import { DEFAULT_PROFILE, HAIR, JACKETS, SKINS, type Profile } from '../../../server/static/avatar'
 import { icon } from './icons'
 
 const KEY = 'co-op:avatar'
@@ -25,7 +25,7 @@ function saved(): Profile {
     if (p && Number.isInteger(p.jacket) && JACKETS[p.jacket] && Number.isInteger(p.skin)
         && SKINS[p.skin] && HAIR.includes(p.hair)) return { jacket: p.jacket, skin: p.skin, hair: p.hair }
   } catch { /* Private windows may disable storage. */ }
-  return { jacket: 0, skin: 1, hair: 'short' }
+  return { ...DEFAULT_PROFILE }
 }
 
 export function setupAvatar(change: (profile: Profile) => void) {
@@ -77,7 +77,7 @@ export function setupAvatar(change: (profile: Profile) => void) {
   }
 
   document.getElementById('shuffle')!.onclick = () => {
-    profile.jacket = (profile.jacket + 1 + Math.floor(Math.random() * 7)) % JACKETS.length
+    profile.jacket = (profile.jacket + 1 + Math.floor(Math.random() * (JACKETS.length - 1))) % JACKETS.length
     profile.skin = Math.floor(Math.random() * SKINS.length)
     profile.hair = HAIR[Math.floor(Math.random() * HAIR.length)]!
     update()

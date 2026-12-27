@@ -1,5 +1,5 @@
 import type { Profile } from '../types'
-import { JACKETS, SKINS } from '../types'
+import { JACKETS, SKINS } from '../../../server/static/avatar'
 import { DISPLAY, EMISSIVE, FIXED, FLOOR, HEAD, Parts, SHELL, Surface, TABLE } from './primitives'
 
 export const DEPTH = 5.8, HEIGHT = 3.5

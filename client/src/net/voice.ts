@@ -1,4 +1,5 @@
 import type { Participant } from '../types'
+import { ROOM_LIMITS, SYNC } from '../../../server/static/room'
 
 type VoiceState = { mic: boolean; observer: boolean; limited: boolean; blocked: boolean }
 type Signal =
@@ -12,8 +13,6 @@ type Peer = {
   pending: RTCIceCandidateInit[]
   operations: Promise<void>
 }
-
-export const MESH_SIZE = 6
 
 export class Voice {
   private readonly peers = new Map<string, Peer>()
@@ -110,7 +109,7 @@ export class Voice {
         for (const value of this.samples) sum += value * value
         const rms = Math.sqrt(sum / this.samples.length)
         this.reportLevel(Math.round(Math.min(1, Math.max(0, rms - 0.012) * 9) * 100) / 100)
-      }, 150)
+      }, SYNC.speakMs)
     }
     this.notify()
   }
@@ -145,9 +144,9 @@ export class Voice {
       this.lastSent = undefined
       this.selfId = selfId
     }
-    this.limited = self.seat >= MESH_SIZE
+    this.limited = self.seat >= ROOM_LIMITS.voiceSeats
     const ids = new Set(participants
-      .filter(p => !this.limited && p.seat < MESH_SIZE && p.userId !== selfId)
+      .filter(p => !this.limited && p.seat < ROOM_LIMITS.voiceSeats && p.userId !== selfId)
       .map(p => p.userId))
     for (const id of this.peers.keys()) if (!ids.has(id)) this.drop(id)
     if (this.limited) this.releaseMic()

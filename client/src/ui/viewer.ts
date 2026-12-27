@@ -52,10 +52,14 @@ export function setupViewer() {
       status.textContent = text
       page.replaceChildren(status)
     },
-    show(image: HTMLImageElement, newFile: boolean) {
+    show(image: HTMLImageElement | HTMLVideoElement, newFile: boolean) {
       if (newFile) zoom(0)
       image.draggable = false
-      image.style.setProperty('--ratio', String(image.naturalWidth / image.naturalHeight))
+      if (image instanceof HTMLVideoElement) {
+        const resize = () => image.style.setProperty('--ratio', String(image.videoWidth / image.videoHeight))
+        image.onresize = resize
+        resize()
+      } else image.style.setProperty('--ratio', String(image.naturalWidth / image.naturalHeight))
       page.replaceChildren(image)
       if (dialog.open) page.scrollTo((page.scrollWidth - page.clientWidth) / 2, 0)
     },

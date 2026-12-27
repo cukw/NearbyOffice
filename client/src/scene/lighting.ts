@@ -1,3 +1,4 @@
+import { ROOM_LIMITS } from '../../../server/static/room'
 import { Program, Texture, type OGLRenderingContext } from 'ogl'
 import { DEPTH, SCREEN } from './office'
 import { DISPLAY, EMISSIVE, FLOOR, HEAD, MATERIAL_STRIDE, SHELL, Surface, TABLE } from './primitives'
@@ -21,8 +22,8 @@ function noise(gl: OGLRenderingContext) {
 const vertex = `#version 300 es
 in vec3 position, normal;
 in vec4 rowX, rowY, rowZ, tint;
-uniform vec4 seats[64];
-uniform vec4 heads[64];
+uniform vec4 seats[${ROOM_LIMITS.seats}];
+uniform vec4 heads[${ROOM_LIMITS.seats}];
 uniform vec2 stretch;
 uniform mat4 projectionMatrix, modelViewMatrix;
 out vec3 point, unit, surfaceNormal;
@@ -133,7 +134,12 @@ float outsideRect(vec2 p, vec2 halfSize) {
 void main() {
   if (groupId == ${DISPLAY}) {
     vec2 pixel = vec2(point.z > 0. ? -point.x : point.x, point.y);
-    result = vec4(texture(slide, (pixel - screenCenter) / screenSize + .5).rgb, 1.);
+    // An application window can change shape mid-stream. Fit it without a canvas copy.
+    vec2 size = vec2(textureSize(slide, 0));
+    float aspect = (size.x * screenSize.y) / (size.y * screenSize.x);
+    vec2 uv = (pixel - screenCenter) / screenSize * max(vec2(1.), vec2(1. / aspect, aspect)) + .5;
+    vec3 color = texture(slide, uv).rgb;
+    result = vec4(any(greaterThan(abs(uv - .5), vec2(.5))) ? vec3(.063,.102,.157) : color, 1.);
     return;
   }
   if (groupId == ${EMISSIVE}) {

@@ -1,3 +1,5 @@
+import { SCENE } from '../static/scene'
+import { ROOM_LIMITS } from '../../../server/static/room'
 import { Camera, Geometry, Mesh, Renderer, Transform } from 'ogl'
 import type { Participant } from '../types'
 import { attendee, desk, office } from './office'
@@ -12,7 +14,7 @@ export function mountRoom(host: HTMLElement, screenButton: HTMLButtonElement,
   controls: (live: boolean, inside: boolean) => void) {
   const canvas = document.createElement('canvas')
   // Low-DPI screens need multisampling on the narrow window bars and desk edges.
-  const antialias = window.devicePixelRatio < 1.5
+  const antialias = window.devicePixelRatio < SCENE.dpr.max
   if (!canvas.getContext('webgl2', { alpha: true, antialias, premultipliedAlpha: false })) {
     host.append('WebGL 2 is unavailable. Enable hardware acceleration to view the room.')
     return
@@ -22,12 +24,12 @@ export function mountRoom(host: HTMLElement, screenButton: HTMLButtonElement,
   const scene = new Transform()
   const camera = new Camera(gl, { near: .1, far: 120 })
   // OGL checks Array.isArray to resolve GLSL uniform arrays.
-  const seats = new Array<number>(64 * 4).fill(0)
+  const seats = new Array<number>(ROOM_LIMITS.seats * 4).fill(0)
   const from = new Float32Array(seats.length)
   const to = new Float32Array(seats.length)
   const dimensions = [4.7, 8]
   const stretch = [1, 1]
-  const screen = monitor(gl)
+  const screen = monitor(gl, requestDraw)
   const labels = nameplates(gl, seats)
   labels.mesh.setParent(scene)
   const heads = headMotion(host, requestDraw)
@@ -63,7 +65,7 @@ export function mountRoom(host: HTMLElement, screenButton: HTMLButtonElement,
     }
   }
 
-  let zoom = 1, maxDpr = 1.5, frame = 0
+  let zoom: number = SCENE.zoom.initial, maxDpr: number = SCENE.dpr.max, frame = 0
   let inside = false, live = false, self = '', project = true
   let previous = '', length = 4.7, width = 8, oldLength = length, oldWidth = width
   let start = 0, people: Participant[] = []
@@ -80,7 +82,7 @@ export function mountRoom(host: HTMLElement, screenButton: HTMLButtonElement,
     frame = 0
     const w = host.clientWidth, h = host.clientHeight
     if (!w || !h || gl.isContextLost()) return
-    const t = start && !reduceMotion.matches ? Math.min(1, Math.max(0, (now - start) / 500)) : 1
+    const t = start && !reduceMotion.matches ? Math.min(1, Math.max(0, (now - start) / SCENE.layoutMs)) : 1
     const mix = t * t * (3 - 2 * t)
     dimensions[0] = oldLength + (length - oldLength) * mix
     dimensions[1] = oldWidth + (width - oldWidth) * mix
@@ -120,26 +122,27 @@ export function mountRoom(host: HTMLElement, screenButton: HTMLButtonElement,
       project = t < 1
     }
 
-    // Exclude idle periods from the frame rate. Reduce resolution only under sustained load.
-    if (now - lastFrame > 250 || !sampleTime) {
+    // A screen cast may request only 12 draws per second even on a fast GPU.
+    const animate = moving || t < 1 || levels.size || benchmark
+    if (!animate || now - lastFrame > 250 || !sampleTime) {
       sampleTime = now
       frames = 0
     } else if (now - sampleTime >= 1000) {
       fps = ++frames * 1000 / (now - sampleTime)
-      if (fps < 45 && maxDpr > .75) maxDpr = Math.max(.75, Math.min(maxDpr, dpr) - .25)
+      if (fps < SCENE.dpr.targetFps && maxDpr > SCENE.dpr.min) maxDpr = Math.max(SCENE.dpr.min, Math.min(maxDpr, dpr) - SCENE.dpr.step)
       sampleTime = now
       frames = 0
     } else frames++
     lastFrame = now
     benchmark?.()
-    if (moving || t < 1 || levels.size || benchmark) requestDraw()
+    if (animate) requestDraw()
   }
 
   new ResizeObserver(requestDraw).observe(host)
   host.addEventListener('wheel', event => {
     event.preventDefault()
     const delta = event.deltaY * (event.deltaMode === 1 ? 16 : 1)
-    zoom = Math.max(.7, Math.min(1.5, zoom * Math.exp(-delta * .0015)))
+    zoom = Math.max(SCENE.zoom.min, Math.min(SCENE.zoom.max, zoom * Math.exp(-delta * .0015)))
     project = true
     requestDraw()
   }, { passive: false })
@@ -149,7 +152,7 @@ export function mountRoom(host: HTMLElement, screenButton: HTMLButtonElement,
 
   function mode(firstPerson: boolean) {
     inside = firstPerson
-    zoom = 1
+    zoom = SCENE.zoom.initial
     if (!inside) {
       camera.position.set(16, 18.98, 32)
       camera.lookAt([0, 1.68, 0])
@@ -214,11 +217,11 @@ export function mountRoom(host: HTMLElement, screenButton: HTMLButtonElement,
       rebuild()
     },
     recenter() {
-      zoom = 1
+      zoom = SCENE.zoom.initial
       project = true
       heads.center()
     },
-    display(image?: HTMLImageElement, fileId?: string) {
+    display(image?: HTMLImageElement | HTMLVideoElement, fileId?: string) {
       project = true
       screenButton.hidden = !image
       screen.display(image, fileId)

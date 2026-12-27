@@ -3,12 +3,13 @@ import type { Server } from 'node:http'
 import { WebSocket, WebSocketServer } from 'ws'
 import type { Presentation } from './upload.js'
 
-const VOICE_SEATS = 6
-const EMPTY_ROOM_TTL = 60 * 60_000
+import { ROOM_LIMITS, ROLES, ROUTES, SYNC, type Role } from './static/room.js'
+import { HAIR, JACKETS, SKINS, type Profile } from './static/avatar.js'
+import { TICKET_EVENT } from './static/tickets.js'
+import { TicketBoard } from './tickets.js'
 const secret = () => randomBytes(32).toString('base64url')
 type Message = Record<string, unknown>
-type Role = 'admin' | 'presenter' | 'participant'
-type Profile = { jacket: number; skin: number; hair: 'short' | 'long' | 'bald' }
+type Screen = { userId: string; streamId: string }
 interface Participant {
   userId: string
   name: string
@@ -36,10 +37,10 @@ function record(value: unknown): value is Message {
 function profileOf(value: unknown): Profile | null {
   if (!record(value)) return null
   const { jacket, skin, hair } = value
-  if (typeof jacket !== 'number' || !Number.isInteger(jacket) || jacket < 0 || jacket > 7 ||
-      typeof skin !== 'number' || !Number.isInteger(skin) || skin < 0 || skin > 4 ||
-      (hair !== 'short' && hair !== 'long' && hair !== 'bald')) return null
-  return { jacket, skin, hair }
+  if (typeof jacket !== 'number' || !Number.isInteger(jacket) || jacket < 0 || jacket >= JACKETS.length ||
+      typeof skin !== 'number' || !Number.isInteger(skin) || skin < 0 || skin >= SKINS.length ||
+      !HAIR.some(style => style === hair)) return null
+  return { jacket, skin, hair: hair as Profile['hair'] }
 }
 
 function iceServers(userId: string) {
@@ -65,6 +66,10 @@ function error(socket: WebSocket, message: string): undefined {
   send(socket, JSON.stringify({ type: 'error', message }))
 }
 
+function screenDenied(socket: WebSocket, message: string) {
+  send(socket, JSON.stringify({ type: 'screen:denied', message }))
+}
+
 export class Room {
   readonly roomId = randomUUID()
   readonly adminKey = secret()
@@ -72,6 +77,8 @@ export class Room {
   file: Presentation | null = null
   pending: Presentation | null = null
   page = 1
+  private readonly tickets = new TicketBoard()
+  private screen: Screen | null = null
   emptySince = Date.now()
   uploading = false
 
@@ -93,9 +100,16 @@ export class Room {
     this.broadcast({ type: 'participants', participants: this.roster() })
   }
 
+  private setScreen(screen: Screen | null) {
+    // Keep the document and page intact while the live feed covers them.
+    this.screen = screen
+    this.broadcast({ type: 'screen', screen })
+  }
+
   mayUpload(token: string) {
+    if (this.screen) return false
     for (const member of this.members.values()) {
-      if (member.token === token && member.participant.role !== 'participant') return true
+      if (member.token === token && member.participant.role !== ROLES.participant) return true
     }
     return false
   }
@@ -108,21 +122,21 @@ export class Room {
   join(socket: WebSocket, message: Message): Member | undefined {
     const name = typeof message.name === 'string' ? message.name.trim() : ''
     const profile = profileOf(message.profile)
-    if (!name || name.length > 40 || /[\x00-\x1f\x7f]/.test(name) || !profile) {
+    if (!name || name.length > ROOM_LIMITS.displayName || /[\x00-\x1f\x7f]/.test(name) || !profile) {
       return error(socket, 'Invalid name or profile.')
     }
-    if (this.members.size >= 64) return error(socket, 'Room is full.')
-    const admin = message.adminKey === this.adminKey && !this.roster().some(p => p.role === 'admin')
+    if (this.members.size >= ROOM_LIMITS.seats) return error(socket, 'Room is full.')
+    const admin = message.adminKey === this.adminKey && !this.roster().some(p => p.role === ROLES.admin)
     const userId = randomUUID()
     const participant: Participant = {
-      userId, name, profile, seat: this.members.size, role: admin ? 'admin' : 'participant',
+      userId, name, profile, seat: this.members.size, role: admin ? ROLES.admin : ROLES.participant,
       mic: false, observer: false,
     }
     const member = { socket, participant, token: secret(), lastSpeak: 0, lastMove: 0 }
     this.members.set(userId, member)
     send(socket, JSON.stringify({
       type: 'joined', userId, token: member.token, participants: this.roster(),
-      file: this.file, page: this.page, iceServers: iceServers(userId),
+      file: this.file, page: this.page, screen: this.screen, tickets: this.tickets.snapshot(), iceServers: iceServers(userId),
     }))
     this.updateRoster()
     return member
@@ -130,6 +144,7 @@ export class Room {
 
   leave(member: Member) {
     if (!this.members.delete(member.participant.userId)) return
+    if (this.screen?.userId === member.participant.userId) this.setScreen(null)
     // Fill the one vacancy with the last seat, leaving all other seats stable.
     for (const { participant } of this.members.values()) {
       if (participant.seat === this.members.size) participant.seat = member.participant.seat
@@ -142,9 +157,18 @@ export class Room {
     const { socket, participant: self } = member
     const { type, userId, level, x, z, rotation, mic, observer, role } = message
     if (!this.members.has(self.userId)) return
-    if (message.roomId !== undefined && message.roomId !== this.roomId) return error(socket, 'Room mismatch.')
+    if (message.roomId !== undefined && message.roomId !== this.roomId) {
+      return type === 'screen:start' ? screenDenied(socket, 'Room mismatch.') : error(socket, 'Room mismatch.')
+    }
     const now = Date.now()
     switch (type) {
+      case TICKET_EVENT.create:
+      case TICKET_EVENT.update:
+      case TICKET_EVENT.delete: {
+        const result = this.tickets.apply(self, message, id => this.members.get(id)?.participant)
+        if (result.type === TICKET_EVENT.error) return send(socket, JSON.stringify(result))
+        return this.broadcast(result)
+      }
       case 'leave':
         this.leave(member)
         return socket.close(1000)
@@ -156,14 +180,14 @@ export class Room {
       }
       case 'mic':
         if (typeof mic !== 'boolean' || typeof observer !== 'boolean') return error(socket, 'Invalid mic state.')
-        if (mic && (observer || self.seat >= VOICE_SEATS)) return error(socket, 'Voice unavailable.')
+        if (mic && (observer || self.seat >= ROOM_LIMITS.voiceSeats)) return error(socket, 'Voice unavailable.')
         if (mic === self.mic && self.observer === observer) return
         self.mic = mic
         self.observer = observer
         return this.updateRoster()
       case 'speak':
         if (!self.mic || typeof level !== 'number' || !(level >= 0 && level <= 1)) return
-        if (now - member.lastSpeak < 95) return
+        if (now - member.lastSpeak < SYNC.minSpeakMs) return
         member.lastSpeak = now
         return this.broadcast({ type, userId: self.userId, level }, member)
       case 'move': {
@@ -171,38 +195,75 @@ export class Room {
         let pose = self.look
         if (message.look !== undefined) {
           const look = message.look
-          if (!record(look) || typeof look.yaw !== 'number' || !(Math.abs(look.yaw) <= 1.5) ||
-              typeof look.pitch !== 'number' || !(Math.abs(look.pitch) <= .85)) {
+          if (!record(look) || typeof look.yaw !== 'number' || !(Math.abs(look.yaw) <= SYNC.maxYaw) ||
+              typeof look.pitch !== 'number' || !(Math.abs(look.pitch) <= SYNC.maxPitch)) {
             return error(socket, 'Invalid head orientation.')
           }
           pose = { yaw: look.yaw, pitch: look.pitch }
         }
-        if (now - member.lastMove < 65) return
+        if (now - member.lastMove < SYNC.minMoveMs) return
         member.lastMove = now
         // Keep the last pose for late arrivals. Seat assignment is independent.
         self.look = pose
         return this.broadcast({ type, userId: self.userId, x, z, rotation, look: self.look }, member)
       }
+      case 'screen:start':
+        if (self.role === ROLES.participant) return screenDenied(socket, 'Presenter access required.')
+        if (this.screen) return screenDenied(socket, 'Someone is already sharing their screen.')
+        if (this.uploading) return screenDenied(socket, 'Wait for the upload to finish.')
+        return this.setScreen({ userId: self.userId, streamId: randomUUID() })
+      case 'screen:stop':
+        if (!this.screen || message.streamId !== this.screen.streamId) return error(socket, 'Screen share expired.')
+        if (self.role !== ROLES.admin && this.screen.userId !== self.userId) {
+          return error(socket, 'Only the sharer or admin can stop sharing.')
+        }
+        return this.setScreen(null)
       case 'rtc:offer':
       case 'rtc:answer':
-      case 'rtc:ice': {
-        const peer = typeof message.to === 'string' && this.members.get(message.to)
-        if (!peer || peer === member || self.seat >= VOICE_SEATS || peer.participant.seat >= VOICE_SEATS) {
+      case 'rtc:ice':
+      case 'screen:offer':
+      case 'screen:answer':
+      case 'screen:ice': {
+        const { description, candidate, to } = message
+        const peer = typeof to === 'string' && this.members.get(to)
+        if (!peer || peer === member) return error(socket, 'Invalid peer.')
+        let streamId: string | undefined
+        if (type.startsWith('screen:')) {
+          if (!this.screen || message.streamId !== this.screen.streamId) return error(socket, 'Screen share expired.')
+          const sharing = self.userId === this.screen.userId
+          if ((!sharing && to !== this.screen.userId) ||
+              (type === 'screen:offer' && !sharing) || (type === 'screen:answer' && sharing)) {
+            return error(socket, 'Invalid screen peer.')
+          }
+          streamId = this.screen.streamId
+        } else if (self.seat >= ROOM_LIMITS.voiceSeats || peer.participant.seat >= ROOM_LIMITS.voiceSeats) {
           return error(socket, 'Invalid voice peer.')
         }
-        const { candidate, description } = message
-        if (type === 'rtc:ice') {
-          if (!record(candidate) || typeof candidate.candidate !== 'string') return error(socket, 'Invalid ICE.')
-          return send(peer.socket, JSON.stringify({ type, from: self.userId, candidate }))
+        const signal = { type, streamId, from: self.userId }
+        if (type.endsWith(':ice')) {
+          if (!record(candidate) || typeof candidate.candidate !== 'string' || candidate.candidate.length > 4096) {
+            return error(socket, 'Invalid ICE.')
+          }
+          const { sdpMid, sdpMLineIndex, usernameFragment } = candidate
+          if ((sdpMid != null && (typeof sdpMid !== 'string' || sdpMid.length > 256)) ||
+              (usernameFragment != null && (typeof usernameFragment !== 'string' || usernameFragment.length > 256)) ||
+              (sdpMLineIndex != null && (typeof sdpMLineIndex !== 'number' || !Number.isInteger(sdpMLineIndex) ||
+                sdpMLineIndex < 0 || sdpMLineIndex > 65535))) return error(socket, 'Invalid ICE.')
+          return send(peer.socket, JSON.stringify({
+            ...signal, candidate: { candidate: candidate.candidate, sdpMid, sdpMLineIndex, usernameFragment },
+          }))
         }
-        if (!record(description) || description.type !== type.slice(4) || typeof description.sdp !== 'string') {
+        if (!record(description) || description.type !== type.slice(type.indexOf(':') + 1) ||
+            typeof description.sdp !== 'string' || !description.sdp || description.sdp.length > 48 * 1024) {
           return error(socket, 'Invalid session description.')
         }
-        return send(peer.socket, JSON.stringify({ type, from: self.userId, description }))
+        return send(peer.socket, JSON.stringify({
+          ...signal, description: { type: description.type, sdp: description.sdp },
+        }))
       }
       case 'role:assign':
       case 'kick': {
-        if (self.role !== 'admin') return error(socket, 'Admin access required.')
+        if (self.role !== ROLES.admin) return error(socket, 'Admin access required.')
         const target = typeof userId === 'string' && this.members.get(userId)
         if (!target || target === member) return error(socket, 'Invalid participant.')
         if (type === 'kick') {
@@ -210,13 +271,15 @@ export class Room {
           this.leave(target)
           return target.socket.close(4003, 'Removed by admin')
         }
-        if (role !== 'presenter' && role !== 'participant') return error(socket, 'Invalid role.')
+        if (role !== ROLES.presenter && role !== ROLES.participant) return error(socket, 'Invalid role.')
         target.participant.role = role
+        if (role === ROLES.participant && this.screen?.userId === userId) this.setScreen(null)
         return this.updateRoster()
       }
       case 'slide:change':
       case 'file:set': {
-        if (self.role === 'participant') return error(socket, 'Presenter access required.')
+        if (self.role === ROLES.participant) return error(socket, 'Presenter access required.')
+        if (this.screen) return error(socket, 'Stop screen sharing first.')
         if (type === 'slide:change') {
           const page = message.page
           if (!this.file || typeof page !== 'number' || !Number.isInteger(page) ||
@@ -243,7 +306,7 @@ export function attachSockets(server: Server, rooms: Map<string, Room>) {
   const awaitingPong = new Set<WebSocket>()
   server.on('upgrade', (request, socket, head) => {
     const { origin, host } = request.headers
-    if (request.url !== '/ws' || (origin && origin !== 'http://' + host && origin !== 'https://' + host)) {
+    if (request.url !== ROUTES.socket || (origin && origin !== 'http://' + host && origin !== 'https://' + host)) {
       socket.destroy()
       return
     }
@@ -293,7 +356,7 @@ export function attachSockets(server: Server, rooms: Map<string, Room>) {
       }
     }
     for (const [id, room] of rooms) {
-      if (!room.members.size && !room.uploading && Date.now() - room.emptySince > EMPTY_ROOM_TTL) {
+      if (!room.members.size && !room.uploading && Date.now() - room.emptySince > ROOM_LIMITS.emptyTtlMs) {
         rooms.delete(id)
         room.discard(id)
       }

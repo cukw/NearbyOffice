@@ -1,3 +1,4 @@
+import { ROOM_LIMITS } from '../../../server/static/room'
 import type { Camera } from 'ogl'
 import type { Look, Participant } from '../types'
 import { layout } from './layout'
@@ -35,7 +36,7 @@ interface Head {
 // Keep the same head state through seat reassignments. The GPU rotates each
 // head as one rigid group so looking around doesn't rebuild chair geometry.
 export function headMotion(host: HTMLElement, draw: () => void) {
-  const values = new Array<number>(64 * 4).fill(0)
+  const values = new Array<number>(ROOM_LIMITS.seats * 4).fill(0)
   const heads = new Map<string, Head>()
   let publish: PublishLook | undefined
   let id = '', count = 0, seat = 0

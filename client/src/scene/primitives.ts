@@ -1,3 +1,4 @@
+import { ROOM_LIMITS } from '../../../server/static/room'
 // Each unit mesh is shared by every instance in the office.
 export type Shape = 'box' | 'slab' | 'tube' | 'pot' | 'ball' | 'cap' | 'contact'
 export enum Surface { Matte, Oak, Plaster, Metal, Cloth, Skin, Hair, Leaf, Glass, Jacket }
@@ -81,7 +82,7 @@ export function primitive(shape: Shape) {
 export const SHELL = -1, TABLE = -2, FLOOR = -3, FIXED = -4, EMISSIVE = -5, DISPLAY = -6
 export const MATERIAL_STRIDE = 16
 // Groups 0–63 are chair assemblies. 64–127 rotate with the sitter's head.
-export const HEAD = 64
+export const HEAD = ROOM_LIMITS.seats
 
 // Three affine rows + sRGB + an exact integer combining parent and surface.
 // Keep the existing four vec4 attributes, including for all 64 animated seats.

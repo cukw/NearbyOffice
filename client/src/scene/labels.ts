@@ -1,3 +1,4 @@
+import { ROOM_LIMITS } from '../../../server/static/room'
 import { Geometry, Mesh, Program, Texture, type OGLRenderingContext } from 'ogl'
 import type { Participant } from '../types'
 
@@ -8,7 +9,7 @@ export function nameplates(gl: OGLRenderingContext, seats: number[]) {
   atlas.width = 256
   const texture = new Texture(gl, { image: atlas, generateMipmaps: false, minFilter: gl.LINEAR })
   const pixels = [1, 1]
-  const entries = new Float32Array(64 * 3)
+  const entries = new Float32Array(ROOM_LIMITS.seats * 3)
   const geometry = new Geometry(gl, {
     position: { size: 2, data: new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]) },
     label: { size: 3, data: entries, instanced: 1 },
@@ -19,7 +20,7 @@ export function nameplates(gl: OGLRenderingContext, seats: number[]) {
       in vec2 position;
       in vec3 label;
       uniform mat4 projectionMatrix, modelViewMatrix;
-      uniform vec4 seats[64];
+      uniform vec4 seats[${ROOM_LIMITS.seats}];
       uniform vec2 pixels;
       out vec2 uv;
       out float speaking;

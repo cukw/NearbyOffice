@@ -5,6 +5,8 @@ import { basename, extname, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { attachSockets, Room } from './rooms.js'
 import { upload, UploadError } from './upload.js'
+import { ROOM_API, ROOM_LIMITS, ROOM_LINK, ROUTES } from './static/room.js'
+import { UPLOAD } from './static/presentation.js'
 
 // Resolve both source (server/) and compiled (server/dist/) entry points.
 const root = resolve(import.meta.dirname, basename(import.meta.dirname) === 'dist' ? '../..' : '..')
@@ -59,18 +61,18 @@ export function createApp({
     response.setHeader('X-Content-Type-Options', 'nosniff')
     response.setHeader('Referrer-Policy', 'no-referrer')
     response.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
-    if (get && path === '/api/health') return json(response, 200, { ok: true })
+    if (get && path === ROUTES.health) return json(response, 200, { ok: true })
     if (request.method === 'POST' && request.headers['sec-fetch-site'] === 'cross-site') {
       return json(response, 403, { error: 'Cross-site requests are not allowed.' })
     }
-    if (request.method === 'POST' && path === '/api/rooms') {
-      if (rooms.size >= 1000) return json(response, 503, { error: 'Room capacity reached.' })
+    if (request.method === 'POST' && path === ROUTES.rooms) {
+      if (rooms.size >= ROOM_LIMITS.rooms) return json(response, 503, { error: 'Room capacity reached.' })
       const room = new Room(discard)
       rooms.set(room.roomId, room)
       return json(response, 201, { roomId: room.roomId, adminKey: room.adminKey })
     }
 
-    const api = /^\/api\/rooms\/([a-f0-9-]+)(\/upload)?$/.exec(path)
+    const api = ROOM_API.exec(path)
     if (api) {
       const room = rooms.get(api[1]!)
       if (!room) return json(response, 404, { error: 'Room not found.' })
@@ -78,12 +80,12 @@ export function createApp({
       if (request.method === 'POST' && api[2]) {
         const token = /^Bearer (\S+)$/.exec(request.headers.authorization ?? '')?.[1]
         if (!token || !room.mayUpload(token)) return json(response, 403, { error: 'Presenter access required.' })
-        if (room.uploading || activeUploads >= 2) return json(response, 429, { error: 'An upload is in progress. Try again shortly.' })
+        if (room.uploading || activeUploads >= UPLOAD.concurrency) return json(response, 429, { error: 'An upload is in progress. Try again shortly.' })
         room.uploading = true
         activeUploads++
         try {
           const file = await upload(request, uploadRoot, room.roomId)
-          // The presenter may have been revoked or disconnected during PDF conversion.
+          // The presenter may have been revoked or disconnected during conversion.
           if (!room.mayUpload(token)) {
             discard(room.roomId, file.fileId)
             return json(response, 403, { error: 'Presenter access expired.' })
@@ -105,7 +107,7 @@ export function createApp({
           return serve(request, response, join(uploadRoot, path.slice('/uploads/'.length)), true)
         }
       }
-      if (/^\/(?:index\.html|(?:room|r)\/[a-f0-9-]+\/?)?$/.test(path)) {
+      if ((path === '/' || path === '/index.html' || ROOM_LINK.test(path))) {
         return serve(request, response, join(clientRoot, 'index.html'))
       }
       if (/^\/assets\/[\w-]+\.[\w]+$/.test(path)) {

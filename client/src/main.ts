@@ -1,3 +1,7 @@
+import { ROOM_LIMITS, ROOM_LINK, ROLES, ROUTES, SYNC } from '../../server/static/room'
+import { TICKET_EVENT } from '../../server/static/tickets'
+import { UPLOAD_FORMATS } from '../../server/static/presentation'
+import { setupTickets } from './ui/tickets'
 import './style.css'
 import { mountRoom } from './scene/room'
 import { Voice } from './net/voice'
@@ -11,13 +15,15 @@ import type { Participant, ServerEvent } from './types'
 mountIcons()
 const form = byId<HTMLFormElement>('setup')
 const name = byId<HTMLInputElement>('name')
+name.maxLength = ROOM_LIMITS.displayName
+byId<HTMLInputElement>('material').accept = UPLOAD_FORMATS.map(extension => '.' + extension).join(',')
 const enter = button('enter')
 const mic = button('mic')
 const status = byId('status')
 const view = mountRoom(byId('room'), button('monitor-open'), cameraControls)
 button('view-mode').onclick = () => view?.changeView()
 button('recenter').onclick = () => view?.recenter()
-let invite = location.pathname.match(/^\/(?:room|r)\/([a-f0-9-]+)\/?$/)?.[1]
+let invite = ROOM_LINK.exec(location.pathname)?.[1]
 let members: Participant[] = []
 let self = ''
 let connection: WebSocket | undefined
@@ -35,7 +41,7 @@ function preview() {
   const names = ['You', 'Ava', 'Max', 'Mia', 'Leo', 'Ivy', 'Ben', 'Kai', 'Nia', 'Zoe', 'Lee', 'Jan', 'Ari', 'Jay', 'Sam']
   const sample = import.meta.env.DEV && new URLSearchParams(location.search).has('bench') ? 15 : 5
   const people = names.slice(0, sample).map((label, seat): Participant => ({
-    name: sample === 5 && seat ? '' : label, seat, userId: 'preview-' + seat, role: 'participant',
+    name: sample === 5 && seat ? '' : label, seat, userId: 'preview-' + seat, role: ROLES.participant,
     mic: false, observer: false,
     profile: seat === 0 ? profile : {
       jacket: [0, 2, 3, 1, 5][seat % 5]!, skin: (seat * 3) % 5,
@@ -67,19 +73,20 @@ function joinError(message: string) {
 
 function speaking(id: string, level: number) {
   clearTimeout(speakers.get(id))
-  if (level > 0) speakers.set(id, window.setTimeout(() => speaking(id, 0), 650))
+  if (level > 0) speakers.set(id, window.setTimeout(() => speaking(id, 0), SYNC.speakingTimeoutMs))
   else speakers.delete(id)
   byId('member-' + id)?.classList.toggle('talking', level > 0)
   view?.speak(id, level)
 }
 
 function start(roomId: string, adminKey?: string) {
-  const url = new URL('/ws', location.href)
+  const url = new URL(ROUTES.socket, location.href)
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
   const socket = connection = new WebSocket(url)
   const events = new AbortController()
   const options = { signal: events.signal }
   const publishSeat = sharePosition(send, events.signal)
+  const tickets = setupTickets(send)
   const screen = presentation(socket, roomId, (image, id) => view?.display(image, id), toast)
   let reason = 'Connection lost. Try again.'
   let enabled = false
@@ -96,7 +103,7 @@ function start(roomId: string, adminKey?: string) {
     const note = byId('audio-note')
     note.hidden = !state.blocked && !limited && (requesting || !state.observer)
     button('listen').hidden = !state.blocked
-    note.querySelector('span')!.textContent = limited ? 'Voice is available to the first six seats.'
+    note.querySelector('span')!.textContent = limited ? 'Voice is available to the first ' + ROOM_LIMITS.voiceSeats + ' seats.'
       : state.blocked ? 'Audio playback is paused.'
       : !isSecureContext ? 'Microphone access requires HTTPS.'
       : 'Listening only. Allow microphone access to talk.'
@@ -125,7 +132,7 @@ function start(roomId: string, adminKey?: string) {
   }
   window.addEventListener('keydown', event => {
     if (!self || event.altKey || event.metaKey || event.ctrlKey || event.target instanceof HTMLInputElement) return
-    if (byId<HTMLDialogElement>('dialog').open) return
+    if (byId<HTMLDialogElement>('dialog').open || byId<HTMLDialogElement>('tickets').open) return
     if (event.code === 'Space') {
       if (event.target instanceof HTMLButtonElement && event.target.matches(':focus-visible')) return
       event.preventDefault()
@@ -150,18 +157,18 @@ function start(roomId: string, adminKey?: string) {
       clearTimeout(timeout)
       self = data.userId
       invite = roomId
-      history.replaceState({ adminKey }, '', '/room/' + roomId)
+      history.replaceState({ adminKey }, '', ROUTES.room + '/' + roomId)
       meetingMode(true)
       byId('room-name').textContent = 'Room ' + roomId.slice(0, 6).toUpperCase()
       status.textContent = 'Connected'
-      screen.join(data.token)
-      screen.show(data.file, data.page)
+      tickets.join(self, data.tickets)
+      screen.join(data)
       voice.setIceServers(data.iceServers)
     }
     if (data.type === 'joined' || data.type === 'participants') {
       members = data.participants
-      const participant = members.find(p => p.userId === self)
-      screen.access(participant?.role)
+      tickets.roster(members)
+      if (data.type === 'participants') screen.access(members)
       roster(members, self, send)
       view?.update(members, self, publishSeat)
       for (const id of speakers.keys()) {
@@ -170,7 +177,11 @@ function start(roomId: string, adminKey?: string) {
       }
       voice.update(members, self)
     } else if (data.type === 'move' && data.look) view?.look(data.userId, data.look)
+    else if (data.type === TICKET_EVENT.saved || data.type === TICKET_EVENT.removed || data.type === TICKET_EVENT.error) tickets.receive(data)
     else if (data.type === 'monitor') screen.show(data.file, data.page)
+    else if (data.type === 'screen') screen.sharing.set(data.screen)
+    else if (data.type === 'screen:denied') screen.sharing.denied(data.message)
+    else if (data.type === 'screen:offer' || data.type === 'screen:answer' || data.type === 'screen:ice') screen.sharing.signal(data)
     else if (data.type === 'speak') speaking(data.userId, data.level)
     else if (data.type === 'rtc:offer' || data.type === 'rtc:answer' || data.type === 'rtc:ice') voice.signal(data)
     else if (data.type === 'error' && self) toast(data.message)
@@ -181,6 +192,7 @@ function start(roomId: string, adminKey?: string) {
   }
   function leave() {
     send({ type: 'leave' })
+    screen.destroy()
     voice.destroy()
     socket.close()
   }
@@ -198,6 +210,7 @@ function start(roomId: string, adminKey?: string) {
     speakers.clear()
     members = []
     connection = undefined
+    tickets.close()
     lobby(Boolean(self))
     self = ''
     joinError(reason)
@@ -215,7 +228,7 @@ form.onsubmit = async event => {
     let roomId = invite
     let adminKey: string | undefined = roomId ? history.state?.adminKey : undefined
     if (!roomId) {
-      const response = await fetch('/api/rooms', { method: 'POST', signal: AbortSignal.timeout(8000) })
+      const response = await fetch(ROUTES.rooms, { method: 'POST', signal: AbortSignal.timeout(8000) })
       if (!response.ok) throw new Error()
       const room = await response.json()
       roomId = room.roomId

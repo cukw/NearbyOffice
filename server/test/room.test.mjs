@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 import { brotliCompressSync, gzipSync } from 'node:zlib'
 import WebSocket from 'ws'
 import { createApp } from '../dist/app.js'
@@ -158,6 +161,9 @@ test('uploads reject mismatched types, oversized images and tokens from other ro
   assert.equal((await upload(foreign.joined.token)).status, 403)
   const token = admin.joined.token
   assert.equal((await upload(token, image, 'image.jpg')).status, 415)
+  for (const ext of ['doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'odt', 'odp', 'ods', 'docm']) {
+    assert.equal((await upload(token, Buffer.from('504b030400000000', 'hex'), 'invalid.' + ext)).status, 415)
+  }
   const oversized = Buffer.from(image)
   oversized.writeUInt32BE(50001, 16)
   oversized.writeUInt32BE(1000, 20)
@@ -167,6 +173,45 @@ test('uploads reject mismatched types, oversized images and tokens from other ro
   admin.send({ type: 'leave' })
   await once(admin.client, 'close')
   assert.equal((await upload(token)).status, 403)
+})
+
+test('Office uploads render pages, reject mismatched containers and remove originals', async t => {
+  const { root, room, enter, http, upload } = await setup(t)
+  // Generate fixtures in an isolated profile without a test-only package or binary blobs.
+  await writeFile(join(root, 'notes.txt'), 'Meeting notes')
+  await writeFile(join(root, 'slides.fodp'), `<?xml version="1.0" encoding="UTF-8"?>
+    <office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+      xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+      office:mimetype="application/vnd.oasis.opendocument.presentation" office:version="1.2">
+      <office:body><office:presentation><draw:page draw:name="A"/><draw:page draw:name="B"/>
+      </office:presentation></office:body>
+    </office:document>`)
+  const { token } = (await enter({ adminKey: room.adminKey })).joined
+  for (const [source, ext, count] of [['notes.txt', 'docx', 1], ['slides.fodp', 'pptx', 2]]) {
+    try {
+      await promisify(execFile)(process.env.SOFFICE_PATH || 'soffice', [
+        '-env:UserInstallation=' + pathToFileURL(join(root, 'profile-' + ext)).href, '--headless',
+        '--convert-to', ext, '--outdir', root, join(root, source),
+      ], { timeout: 30_000 })
+    } catch (error) {
+      if (error.code === 'ENOENT' && !process.env.SOFFICE_PATH) return t.skip('Install soffice for Office integration tests.')
+      throw error
+    }
+    const data = await readFile(join(root, source.split('.')[0] + '.' + ext))
+    assert.equal((await upload(token, data, 'wrong.xlsx')).status, 415)
+    const response = await upload(token, data, '../Review.' + ext.toUpperCase())
+    const file = await response.json()
+    assert.equal(response.status, 201, JSON.stringify(file))
+    assert.equal(file.name, 'Review.' + ext.toUpperCase())
+    assert.equal(file.pages.length, count)
+    const files = await readdir(join(root, 'uploads', room.roomId, file.fileId))
+    assert.deepEqual(files.sort(), file.pages.map(url => url.split('/').pop()))
+    for (const page of file.pages) {
+      const response = await http(page)
+      assert.equal(response.headers.get('content-type'), 'image/png')
+      assert.equal(Buffer.from(await response.arrayBuffer()).readUInt32BE(16), 1280)
+    }
+  }
 })
 
 // A self-contained two-page 16:9 PDF. Byte offsets are calculated from the ASCII objects.
@@ -259,4 +304,40 @@ test('moderation requires admin and broadcasts role changes to everyone', async 
       assert.equal((await guest.next('error')).message, 'Admin access required.')
     }
   }
+})
+
+test('room tickets sync, enforce permissions and reject stale edits', async t => {
+  const { room, enter, createRoom } = await setup(t)
+  const admin = await enter({ adminKey: room.adminKey })
+  const author = await enter()
+  const assignee = await enter()
+  const other = await createRoom()
+  const stranger = await enter({ roomId: other.roomId })
+
+  author.send({ type: 'ticket:create', title: 'Discuss demo', description: '', assigneeId: stranger.joined.userId })
+  await author.next('ticket:error')
+  author.send({ type: 'ticket:create', title: 'Discuss demo', description: 'Prepare slides', assigneeId: assignee.joined.userId })
+  const { ticket } = await admin.next('ticket:saved')
+  assert.equal(ticket.author.userId, author.joined.userId)
+  assert.equal(ticket.assignee.userId, assignee.joined.userId)
+  assert.equal(ticket.status, 'open')
+  const late = await enter()
+  assert.deepEqual(late.joined.tickets, [ticket])
+  assert.deepEqual(stranger.joined.tickets, [])
+  stranger.send({ type: 'ticket:update', id: ticket.id, revision: ticket.revision, status: 'done' })
+  await stranger.next('ticket:error')
+  late.send({ type: 'ticket:update', id: ticket.id, revision: ticket.revision, status: 'done' })
+  await late.next('ticket:error')
+
+  assignee.send({ type: 'ticket:delete', id: ticket.id, revision: ticket.revision })
+  await assignee.next('ticket:error')
+  assignee.send({ type: 'ticket:update', id: ticket.id, revision: ticket.revision, status: 'in-progress', title: 'Changed' })
+  const update = await admin.next('ticket:saved')
+  assert.equal(update.ticket.status, 'in-progress')
+  assert.equal(update.ticket.title, ticket.title)
+  author.send({ type: 'ticket:delete', id: ticket.id, revision: ticket.revision })
+  await author.next('ticket:error')
+  admin.send({ type: 'ticket:delete', id: ticket.id, revision: update.ticket.revision })
+  assert.equal((await assignee.next('ticket:removed')).id, ticket.id)
+  assert.deepEqual((await enter()).joined.tickets, [])
 })

@@ -16,6 +16,7 @@
         <span id="status" role="status" hidden>Connecting</span>
       </div>
       <div class="header-tools">
+        <button id="tickets-open" class="secondary" hidden aria-haspopup="dialog" aria-label="Tickets"><i data-icon="ticket"></i><span id="ticket-count">0</span></button>
         <button id="people-toggle" hidden aria-label="Participants" aria-controls="people" aria-expanded="true"><i data-icon="users"></i><span id="count"></span></button>
         <button id="copy" class="secondary"><i data-icon="link"></i><span>Join with link</span></button>
         <button id="help" class="icon-button" aria-label="Help" title="Help"><i data-icon="help"></i></button>
@@ -42,7 +43,7 @@
         </div>
         <div id="identity">
           <label for="name">Display name</label>
-          <input id="name" name="name" placeholder="Enter your name" autocomplete="nickname" maxlength="40" pattern=".*\S.*" required />
+          <input id="name" name="name" placeholder="Enter your name" autocomplete="nickname" pattern=".*\S.*" required />
         </div>
         <fieldset id="jacket"><legend>Jacket color</legend></fieldset>
         <fieldset id="skin"><legend>Skin tone</legend></fieldset>
@@ -62,8 +63,9 @@
       <div id="meeting" hidden>
         <button id="mic" aria-pressed="false" title="Hold Space to talk"><i data-icon="micOff"></i><span>Unmute</span></button>
         <div class="partition" id="monitor-tools">
-          <button id="share" hidden title="Present a PDF, PNG or JPG up to 50 MB"><i data-icon="upload"></i><span>Present</span></button>
-          <input type="file" id="material" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" hidden />
+          <button id="share" hidden title="Present a document or image"><i data-icon="upload"></i><span>Present</span></button>
+          <input type="file" id="material" hidden />
+          <button id="share-screen" hidden title="Share screen" aria-label="Share screen"><i data-icon="screen"></i><span>Share screen</span></button>
           <button id="previous" class="icon-button" aria-label="Previous slide" disabled><i data-icon="left"></i></button>
           <button id="expand" disabled aria-haspopup="dialog" title="Expand presentation"><span>No slides</span><i data-icon="expand" hidden></i></button>
           <button id="next" class="icon-button" aria-label="Next slide" disabled><i data-icon="right"></i></button>
@@ -87,7 +89,37 @@
           <button class="icon-button" id="close" aria-label="Close presentation" title="Close (Esc)"><i data-icon="close"></i></button>
         </div>
       </div>
-      <div id="page" tabindex="0" autofocus role="region" aria-label="Presentation slide"></div>
+      <div id="page" tabindex="0" autofocus role="region" aria-label="Presentation"></div>
+    </dialog>
+    <dialog id="tickets" aria-labelledby="tickets-heading">
+      <header class="panel-heading">
+        <h2 id="tickets-heading">Room tickets</h2>
+        <button id="tickets-close" class="icon-button" aria-label="Close tickets"><i data-icon="close"></i></button>
+      </header>
+      <div class="ticket-board">
+        <section aria-label="All tickets">
+          <button id="ticket-new" class="secondary" type="button"><i data-icon="plus"></i>New ticket</button>
+          <p id="ticket-empty">No tickets yet.</p>
+          <ul id="ticket-list"></ul>
+        </section>
+        <form id="ticket-form">
+          <h2 id="ticket-heading">New ticket</h2>
+          <p id="ticket-author"></p>
+          <label for="ticket-title">Title</label>
+          <input id="ticket-title" required />
+          <label for="ticket-description">Description</label>
+          <textarea id="ticket-description" rows="4"></textarea>
+          <label for="ticket-assignee">Assignee</label>
+          <select id="ticket-assignee"></select>
+          <label for="ticket-status">Status</label>
+          <select id="ticket-status"></select>
+          <p id="ticket-notice" role="status"></p>
+          <div class="ticket-actions">
+            <button id="ticket-save" class="primary" type="submit">Create</button>
+            <button id="ticket-delete" class="danger" type="button" hidden>Delete</button>
+          </div>
+        </form>
+      </div>
     </dialog>
     <dialog id="dialog" aria-labelledby="dialog-title">
       <div class="panel-heading"><h2 id="dialog-title"></h2><button class="icon-button" id="dismiss" aria-label="Close"><i data-icon="close"></i></button></div>
